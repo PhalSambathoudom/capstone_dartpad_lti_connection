@@ -1,5 +1,5 @@
 // GET /api/exam/content
-// The exam the teacher set up in Moodle ("Exam files and tests"), read from the Moodle Adapter.
+// The exam the teacher set up in Moodle ("Exam files"), read from the Moodle Adapter.
 // The page loads these starter files into DartPad instead of the demo files.
 // Answer: { ok, adapter, configured, files: {path: content}, attempts, allowresubmit }
 //   adapter:false = MOODLE_URL / MOODLE_WS_TOKEN not set (or ids not from Moodle) -> keep demo files.
@@ -21,7 +21,9 @@ module.exports = async (req, res) => {
     const exam = await callAdapter('local_examconnect_get_exam',
       { courseid: s.courseId, resourcelinkid: s.resourceLinkId, userid: s.userId });
     const files = {};
-    for (const f of exam.files || []) files[f.name] = f.content;
+    // Run starts lib/main.dart, so a main.dart uploaded without the lib folder goes into it.
+    const noLib = !(exam.files || []).some((f) => f.name === 'lib/main.dart');
+    for (const f of exam.files || []) files[noLib && /^[^/]+\.dart$/.test(f.name) ? 'lib/' + f.name : f.name] = f.content;
     sendJson(res, 200, {
       ok: true,
       adapter: true,

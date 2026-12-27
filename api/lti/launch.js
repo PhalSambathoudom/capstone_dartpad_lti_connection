@@ -5,6 +5,14 @@ const { config, params, getCookie, unsign, verifyIdToken, esc, sendHtml, errorPa
 
 const C = 'https://purl.imsglobal.org/spec/lti/claim/';
 
+// "Not open yet" / "closed" page; the date is shown in the student's own time zone.
+function closedPage(res, text, ms) {
+  sendHtml(res, 403, `<!doctype html><meta charset="utf-8"><title>Exam not available</title>
+<body style="font-family:system-ui;padding:2rem"><h2>Exam not available</h2>
+<p>${esc(text)} <b id="when">${esc(new Date(ms).toUTCString())}</b>.</p>
+<script>document.getElementById('when').textContent = new Date(${Number(ms)}).toLocaleString();</script></body>`);
+}
+
 module.exports = async (req, res) => {
   let cfg;
   try { cfg = config(); } catch (e) { return errorPage(res, e.message); }
@@ -14,7 +22,7 @@ module.exports = async (req, res) => {
   const saved = unsign(getCookie(req, 'lti_state'), cfg.secret);
 
   // 1. State: must match what login.js stored (stops forged / replayed launches)
-  if (!saved) return errorPage(res, 'Login cookie missing. Set the launch container to "New window" in Moodle.');
+  if (!saved) return errorPage(res, 'Login cookie missing. Set the launch container to "Existing window" in Moodle.');
   if (saved.exp < Date.now()) return errorPage(res, 'Login took too long, please try again.');
   if (!p.state || p.state !== saved.state) return errorPage(res, 'State does not match.');
 
@@ -51,8 +59,10 @@ module.exports = async (req, res) => {
   let durationMin = examDuration(t[C + 'custom']);
 
   // 5b. Ask the Moodle Adapter for this exam (if MOODLE_URL + MOODLE_WS_TOKEN are set).
-  // A duration the teacher set on "Exam files and tests" wins over the LTI custom parameter.
+  // A duration the teacher set on "Exam files" wins over the LTI custom parameter.
   let adapterNote = '';
+  let timeopen = 0;  // exam dates set in Moodle (ms), 0 = no limit
+  let timeclose = 0;
   // Moodle custom parameter "adapter=off" = LTI only for this activity (no starter files, answers not saved in Moodle).
   const noAdapter = String((t[C + 'custom'] || {}).adapter || '').toLowerCase() === 'off';
   // LTI grade service (AGS): Moodle sends a grade column ("line item") when the activity accepts grades.
@@ -67,6 +77,8 @@ module.exports = async (req, res) => {
       const exam = await callAdapter('local_examconnect_get_exam',
         { courseid: context.id, resourcelinkid: link.id, userid: t.sub }, 5000);
       if (exam.configured && exam.duration > 0 && exam.duration <= 600) durationMin = exam.duration;
+      timeopen = (exam.timeopen || 0) * 1000;
+      timeclose = (exam.timeclose || 0) * 1000;
       adapterNote = exam.configured
         ? `Exam set up in Moodle: ${exam.files.length} starter file(s)`
         : 'No starter files set up in Moodle for this activity (demo files are used)';
@@ -75,6 +87,14 @@ module.exports = async (req, res) => {
     }
   }
   const startedAt = Date.now();
+  // Students can only start between the exam dates; teachers can always preview.
+  if (!isTeacher && startedAt < timeopen) return closedPage(res, 'This exam is not open yet. It opens on', timeopen);
+  if (!isTeacher && timeclose && startedAt >= timeclose) return closedPage(res, 'This exam is closed. It closed on', timeclose);
+  let deadline = startedAt + durationMin * 60 * 1000;
+  if (timeclose && deadline > timeclose && !isTeacher) {
+    deadline = timeclose;
+    durationMin = Math.ceil((deadline - startedAt) / 60000);
+  }
   const session = {
     v: 1,
     iss: saved.iss,
@@ -90,7 +110,7 @@ module.exports = async (req, res) => {
     noAdapter,
     agsLineitem: agsLineitem.slice(0, 500),
     startedAt,
-    deadline: startedAt + durationMin * 60 * 1000,
+    deadline,
   };
 
   res.setHeader('Set-Cookie', [

@@ -71,7 +71,7 @@ String greeting(String name) => 'Hello, \$name! (from helper.dart)';
   var hasStartedOnce = false;
 
   // ---- Starter files from Moodle (Adapter, via web/exam.js) ----
-  // If the teacher uploaded files on "Exam files and tests", they replace the demo files above.
+  // If the teacher uploaded files on "Exam files", they replace the demo files above.
   // No files (or no Moodle connection) = keep the demo files.
   try {
     if (globalContext.has('examStarterFiles')) {

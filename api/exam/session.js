@@ -1,11 +1,11 @@
 // GET /api/exam/session
 // The DartPad page calls this when it loads, to know who the student is and when time is up.
-// No valid session cookie = the page was not opened from Moodle, so the page stays locked.
+// No valid session cookie = the page was not opened from an LMS, so it runs standalone (no timer, no Submit).
 const { config, readSession, sendJson, adapterConfig } = require('../lti/_lib');
 
 module.exports = (req, res) => {
   let cfg;
-  try { cfg = config(); } catch (e) { return sendJson(res, 500, { ok: false, error: e.message }); }
+  try { cfg = config(); } catch (e) { return sendJson(res, 401, { ok: false, error: 'no_session' }); } // no LMS connected: standalone
   if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'Use GET.' });
 
   const s = readSession(req, cfg.secret);

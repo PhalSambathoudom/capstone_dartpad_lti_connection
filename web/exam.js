@@ -232,12 +232,16 @@
       return overlay('Cannot reach the exam server', ['Check your connection and reload the page.']);
     }
 
-    if (res.status === 401 || !data.ok) {
+    // Not opened from an LMS: the web app still works on its own, without timer and Submit.
+    if (data.error === 'no_session') {
+      $('exam-timer').textContent = 'Standalone (no LMS)';
+      $('exam-submit').hidden = true;
+      $('exam-bar').hidden = false;
+      return;
+    }
+    if (!data.ok) {
       lockEditor();
-      return overlay('Open this exam from Moodle', [
-        'This page only works when you open the exam activity in Moodle.',
-        'Go back to your course and click the exam again.',
-      ]);
+      return overlay('Cannot open the exam', [data.error || 'Unknown error.', 'Reload the page to try again.']);
     }
 
     session = data;
